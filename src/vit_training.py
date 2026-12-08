@@ -1,12 +1,17 @@
 import random
 import time
 from pathlib import Path
+from contextlib import nullcontext
 
 import numpy as np
 import pandas as pd
 import torch
 from torch import nn
 from scipy.stats import spearmanr
+
+
+def precision_context(device):
+    return torch.autocast('cuda', dtype=torch.bfloat16) if device.type == 'cuda' and torch.cuda.is_bf16_supported() else nullcontext()
 
 
 def seed_run(seed=42):
@@ -31,7 +36,9 @@ def score_model(model, loader, device, target_mean, target_std):
     model.eval()
     actual, predicted = [], []
     for images, labels in loader:
-        predicted.append(model(images.to(device)).float().cpu().numpy().ravel())
+        with precision_context(device):
+            predictions = model(images.to(device, non_blocking=True))
+        predicted.append(predictions.float().cpu().numpy().ravel())
         actual.append(labels.numpy().ravel())
     actual = np.concatenate(actual) * target_std + target_mean
     predicted = np.concatenate(predicted) * target_std + target_mean
@@ -60,9 +67,11 @@ def fit_quality_model(model, train_loader, validation_loader, device, output_dir
         start = time.perf_counter()
         squared_error, count = 0.0, 0
         for images, labels in train_loader:
-            images, labels = images.to(device), labels.to(device)
+            images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
-            loss = nn.functional.mse_loss(model(images), labels)
+            with precision_context(device):
+                predictions = model(images)
+            loss = nn.functional.mse_loss(predictions.float(), labels)
             if not torch.isfinite(loss):
                 raise FloatingPointError('Nonfinite training loss')
             loss.backward()
@@ -104,13 +113,15 @@ def benchmark_inference(model, images, device, warmup=10, repeats=30):
     model.eval().to(device)
     images = images.to(device)
     for _ in range(warmup):
-        model(images)
+        with precision_context(device):
+            model(images)
     synchronize(device)
     times = []
     for _ in range(repeats):
         synchronize(device)
         start = time.perf_counter()
-        model(images)
+        with precision_context(device):
+            model(images)
         synchronize(device)
         times.append((time.perf_counter() - start) * 1000 / len(images))
     return dict(inference_ms_per_image=float(np.median(times)),

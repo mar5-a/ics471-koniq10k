@@ -27,7 +27,7 @@ def code(s):
 def source(name):
     return (ROOT / 'src' / name).read_text()
 
-md("# Milestone 4 — Transformers for image quality assessment\n**Muhammad Ammar Sohail · Mohamed Kamaleldin | ICS 471**\n\nWe predict **Mean Opinion Score (MOS)** on a 0–100 scale. We train a Vision\nTransformer (ViT) from scratch, compare its settings, and compare the best ViT\nwith our CNN from M3. Results will appear after running the notebook.\n\nAll code is included here. On Colab, select a GPU and run all cells. The notebook\ndownloads the data if needed. We train seven ViTs and one CNN for 30 epochs each.\nUse a new output folder if you change the experiment settings. Training restarts\nfrom the beginning if interrupted; it does not resume from the last epoch.\nAfter test results are saved, rerun only the results cells to view them again.\n\n## A1. Data and setup\nWe use **192×256 RGB images**, the same size as our M3 scratch CNN. Each image\nis split into **16×16 patches**, giving **12×16 = 192 patches**. Each patch has\n**16×16×3 = 768 values**, which are mapped to a vector of size `d_model`.\nThis keeps the image's 4:3 shape and gives a manageable number of patches.\nAll ViT runs use the same image and patch sizes.\n\nWe use **learned positional embeddings** so the model knows where each patch\nbelongs. After the encoder and final LayerNorm, we average the 192 patch vectors\nand use a linear layer to predict one MOS value. This is regression, so we use\nmean pooling and a single output instead of a class prediction. All inputs have\n192 patches, so no padding mask is needed.\n\nThe ViT can compare distant parts of an image directly. This may help it judge\nthe image as a whole. However, patches and resizing can lose small details such\nas noise or blur. The CNN focuses on nearby pixels and reuses the same filters\nacross the image, which may help when the training set is small.\n\nWe keep the exact M2/M3 split: **6,446 training / 1,612 validation / 2,015 test**.\nWe choose settings and saved models using validation **SROCC**. Higher SROCC is\nbetter. We also report **MAE and RMSE** in MOS units, where lower is better.\nLower validation RMSE breaks a tie in SROCC. We use the test set only at the end.\n\nAll ViTs use AdamW, learning rate **0.0003**, weight decay **0.0001**, batch size\n**64**, dropout **0.1**, and seed **42**, reset before each run. We train for\n**30 epochs without early stopping**, then load the epoch with the best validation\nscore. The feed-forward layer size is `4 × d_model`. All weights start randomly.\nWe use float32 and measure all models on the same device.\n\nAs in M3, training images use random crops that keep 80–100% of the area at a 4:3\nshape, plus horizontal flips. Validation and test images are only resized and\nnormalized. Image and MOS normalization use training data only. Predictions are\nconverted back to the original MOS scale before calculating the metrics.")
+md("# Milestone 4 — Transformers for image quality assessment\n**Muhammad Ammar Sohail · Mohamed Kamaleldin | ICS 471**\n\nWe predict **Mean Opinion Score (MOS)** on a 0–100 scale. We train a Vision\nTransformer (ViT) from scratch, compare its settings, and compare the best ViT\nwith our CNN from M3. The results below are from a complete A100 run.\n\nAll code is included here. On Colab, select a GPU and run all cells. The notebook\ndownloads the data if needed. We train seven ViTs and one CNN for 30 epochs each.\nUse a new output folder if you change the experiment settings. Training restarts\nfrom the beginning if interrupted; it does not resume from the last epoch.\nAfter test results are saved, rerun only the results cells to view them again.\n\n## A1. Data and setup\nWe use **192×256 RGB images**, the same size as our M3 scratch CNN. Each image\nis split into **16×16 patches**, giving **12×16 = 192 patches**. Each patch has\n**16×16×3 = 768 values**, which are mapped to a vector of size `d_model`.\nThis keeps the image's 4:3 shape and gives a manageable number of patches.\nAll ViT runs use the same image and patch sizes.\n\nWe use **learned positional embeddings** so the model knows where each patch\nbelongs. After the encoder and final LayerNorm, we average the 192 patch vectors\nand use a linear layer to predict one MOS value. This is regression, so we use\nmean pooling and a single output instead of a class prediction. All inputs have\n192 patches, so no padding mask is needed.\n\nThe ViT can compare distant parts of an image directly. This may help it judge\nthe image as a whole. However, patches and resizing can lose small details such\nas noise or blur. The CNN focuses on nearby pixels and reuses the same filters\nacross the image, which may help when the training set is small.\n\nWe keep the exact M2/M3 split: **6,446 training / 1,612 validation / 2,015 test**.\nWe choose settings and saved models using validation **SROCC**. Higher SROCC is\nbetter. We also report **MAE and RMSE** in MOS units, where lower is better.\nLower validation RMSE breaks a tie in SROCC. We use the test set only at the end.\n\nAll ViTs use AdamW, learning rate **0.0003**, weight decay **0.0001**, batch size\n**64**, dropout **0.1**, and seed **42**, reset before each run. We train for\n**30 epochs without early stopping**, then load the epoch with the best validation\nscore. The feed-forward layer size is `4 × d_model`. All weights start randomly.\nWe use BF16 autocast on supported CUDA GPUs (float32 otherwise) and measure all models on the same device.\n\nAs in M3, training images use random crops that keep 80–100% of the area at a 4:3\nshape, plus horizontal flips. Validation and test images are only resized and\nnormalized. Image and MOS normalization use training data only. Predictions are\nconverted back to the original MOS scale before calculating the metrics.")
 code('''import importlib.util
 import subprocess
 import sys
@@ -46,20 +46,24 @@ import torchvision
 import scipy
 from IPython.display import display, Markdown
 IN_COLAB = Path('/content').exists()
+IN_RUNPOD = bool(os.environ.get('RUNPOD_POD_ID'))
+CLOUD_ROOT = Path('/workspace') if IN_RUNPOD else Path('/content')
 ROOT = next((p for p in [Path.cwd(), *Path.cwd().parents] if (p/'src/vit_models.py').exists()), Path.cwd())
-DATA_DIR = Path('/content/koniq') if IN_COLAB else ROOT/'data/koniq/images/KonIQ-10k'
-OUTPUT = Path('/content/milestone4') if IN_COLAB else ROOT/'outputs/milestone4'
+DATA_DIR = CLOUD_ROOT/'koniq' if IN_COLAB or IN_RUNPOD else ROOT/'data/koniq/images/KonIQ-10k'
+OUTPUT = CLOUD_ROOT/'milestone4' if IN_COLAB or IN_RUNPOD else ROOT/'outputs/milestone4'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu')
 if IN_COLAB and DEVICE.type != 'cuda':
     raise RuntimeError('Select a GPU under Runtime > Change runtime type, then run again.')
 SEED, BATCH_SIZE, EPOCHS = 42, 64, 30
-WORKERS = 2 if IN_COLAB else 0
+WORKERS = min(8, os.cpu_count() or 1) if DEVICE.type == 'cuda' else 0
+torch.set_num_threads(4)
+USE_BF16 = DEVICE.type == 'cuda' and torch.cuda.is_bf16_supported()
 COMMON = dict(optimizer='AdamW', learning_rate=3e-4, weight_decay=1e-4, batch_size=BATCH_SIZE,
               epochs=EPOCHS, early_stopping='disabled; restore best validation', dropout=0.1, seed=SEED)
 hardware = dict(device=str(DEVICE), accelerator=torch.cuda.get_device_name(0) if DEVICE.type=='cuda' else platform.processor(),
                 platform=platform.platform(), torch=str(torch.__version__), python=platform.python_version(),
-                precision='float32', cpu_threads=torch.get_num_threads(),
+                precision='BF16 autocast; float32 weights and MSE' if USE_BF16 else 'float32', cpu_threads=torch.get_num_threads(),
                 torchvision=str(torchvision.__version__), numpy=np.__version__, pandas=pd.__version__, scipy=scipy.__version__)
 print(hardware)
 (OUTPUT/'hardware.json').write_text(json.dumps(hardware, indent=2))
@@ -71,6 +75,17 @@ md('### Load the data\nWe reuse the M3 data code and the same split from M2. The
 code(source('cnn_data.py'))
 code('''metadata = prepare_dataset(DATA_DIR)
 splits = milestone2_split(metadata)
+
+from concurrent.futures import ThreadPoolExecutor
+
+def cache_image(path):
+    with Image.open(path) as image:
+        return str(path), ImageOps.exif_transpose(image).convert("RGB")
+
+if DEVICE.type == 'cuda':
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        IMAGE_CACHE.update(pool.map(cache_image, metadata.path))
+    print(f"Cached {len(IMAGE_CACHE):,} decoded images in host RAM.")
 assert [len(splits[k]) for k in ['training', 'validation', 'test']] == [6446, 1612, 2015]
 manifest = pd.concat([frame[['image_name','MOS']].assign(split=name) for name,frame in splits.items()])
 fingerprint = hashlib.sha256(manifest[['image_name','split']].to_csv(index=False).encode()).hexdigest()
@@ -79,7 +94,7 @@ manifest.to_csv(OUTPUT/'split_manifest.csv', index=False)
 display(manifest.groupby('split').size().rename('images').to_frame())
 target_mean = float(splits['training'].MOS.mean())
 target_std = float(splits['training'].MOS.std(ddof=0))
-channel_mean, channel_std = training_statistics(splits['training'])
+channel_mean, channel_std = training_statistics(splits['training'], workers=WORKERS)
 normalization = dict(target_mean=target_mean, target_std=target_std, channel_mean=channel_mean, channel_std=channel_std)
 (OUTPUT/'normalization.json').write_text(json.dumps(normalization, indent=2))
 def fresh_loaders():
@@ -88,7 +103,7 @@ def fresh_loaders():
 ''')
 md("## A2. Transformer model\nA Conv2d layer with kernel size and stride 16 turns each patch into a vector.\nEach encoder block has LayerNorm, multi-head self-attention, a feed-forward\nnetwork with GELU, dropout, and residual connections. Residual connections add\nthe block's input back to its output. We can change the number of blocks,\n`d_model`, and attention heads. The model is trained from scratch.")
 code(source('vit_models.py'))
-md("### Training and timing\nWe report the average training time per epoch. This includes loading images,\naugmentation, moving data to the device, and updating the model. Validation and\nsaving checkpoints are excluded from training time. Validation time is also saved.\n\nFor inference, every model uses the same validation batch of 64 images. We run\n10 warm-up passes, then time 30 passes. We report the median time per image and\nthe IQR, which shows the spread of the timings. These times cover the model's\nforward pass only; they exclude loading images and moving them to the device.\nThey measure images processed together in a batch. We wait for the GPU to finish\nbefore reading the timer.")
+md("### Training and timing\nWe report the average training time per epoch. This includes loading images,\naugmentation, moving data to the device, and updating the model. Validation and\nsaving checkpoints are excluded from training time. Validation time is also saved.\n\nFor inference, every model uses the same validation batch of 64 images. We run\n10 warm-up passes, then time 30 passes. We report the median time per image and\nthe IQR, which shows the spread of the timings. These times cover the model's\nforward pass only; they exclude loading images and moving them to the device.\nThey measure images processed together in a batch. We wait for the GPU to finish\nbefore reading the timer.\n\nThis run uses an A100 with BF16 autocast, while weights and the MSE calculation\nremain float32. All ViT variants and the retrained CNN use this same precision.\nDecoded images are cached in host RAM and eight workers prepare training batches.\nBatch size, augmentation, model definitions, and the 30-epoch schedule are unchanged.\nTrials run sequentially, so their training times do not include GPU contention.\n")
 code(source('vit_training.py'))
 md('## B. Comparing Transformer settings\nOur default uses **2 blocks, d_model=128, and 2 heads**. We change one setting\nat a time and keep the others at their default values:\n\n- Blocks: **1, 2, 4**\n- Layer size (`d_model`): **64, 128, 256**\n- Attention heads: **1, 2, 4**\n\nThe default is used in all three comparisons, so we need **seven runs** in total.\nEach `d_model` is divisible by its number of heads. We count parameters using\n`sum(p.numel() for p in model.parameters())`. Changing only the number of heads\ndoes not change the parameter count because the total layer size stays the same.')
 code('''CONFIGS = study_configurations()
@@ -97,9 +112,9 @@ configuration_table = pd.DataFrame([
     for config in CONFIGS])
 display(configuration_table)
 configuration_table.to_csv(OUTPUT/'configurations.csv', index=False)
-# Save the entire protocol before any experiment or test access.
+
 protocol = dict(common=COMMON, configurations=CONFIGS, split=fingerprint, normalization=normalization,
-                image_size=[192,256], patch_size=16, baseline=dict(learning_rate=0.001, dropout=0.4, epochs=EPOCHS))
+                precision=hardware['precision'], image_size=[192,256], patch_size=16, baseline=dict(learning_rate=0.001, dropout=0.4, epochs=EPOCHS))
 protocol_path = OUTPUT/'protocol.json'
 if protocol_path.exists():
     assert json.loads(protocol_path.read_text()) == protocol, 'Use a new OUTPUT directory for changed settings'
@@ -258,6 +273,7 @@ interpretation = (f'**Interpretation:** ViT minus CNN test SROCC = **{quality_de
 display(Markdown(interpretation))
 (OUTPUT/'interpretation.txt').write_text(interpretation)
 ''')
+md("### Earlier M3 CNN results\n\nThese are the test scores previously reported in M3, using the same held-out images.\nThey provide a reference for the ViT results above. The pretrained models used their\nM3 preprocessing and training settings. The retrained ScratchCNN above is the\ncomparison measured under this run's shared hardware and timing conditions.\n\n| M3 model | Test SROCC ↑ | Test MAE ↓ | Test RMSE ↓ |\n|---|---:|---:|---:|\n| Scratch CNN | 0.7560 | 7.337 | 9.620 |\n| vgg19 / head only | 0.6580 | 8.824 | 11.302 |\n| vgg19 / last three | 0.7322 | 7.788 | 10.000 |\n| vgg19 / expanded head | 0.7206 | 8.004 | 10.206 |\n| resnet50 / head only | 0.7020 | 8.153 | 10.383 |\n| resnet50 / last three | 0.7567 | 7.746 | 9.639 |\n| resnet50 / expanded head | 0.7230 | 7.563 | 10.106 |\n| inception_v3 / head only | 0.6446 | 8.795 | 11.154 |\n| inception_v3 / last three | 0.6613 | 8.684 | 10.933 |\n| inception_v3 / expanded head | 0.6708 | 8.432 | 10.689 |\n\nMAE and RMSE are in MOS points. These historical scores were not used to select\nthe M4 ViT configuration or its checkpoint.")
 md('### Save the results\nThe tables, four plots, and short explanations in this notebook are the submission.\nAfter running it, use **File → Download → Download .ipynb** to save the notebook\nwith its outputs. Also download the archive below. It contains the saved models,\nsettings, data splits, predictions, timings, and plots.')
 code('''archive = shutil.make_archive(str(OUTPUT)+'_results', 'zip', OUTPUT)
 print('Results archive:', archive)

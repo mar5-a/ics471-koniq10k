@@ -16,7 +16,7 @@ ratings. The released metadata used here expresses MOS on a 0–100 scale.
   [02_m2.ipynb](notebooks/02_m2.ipynb) is the earlier notebook that imports `src/`.
 - **Milestone 3:** [self-contained CNN notebook](notebooks/03_m3_submission.ipynb) with scratch training, transfer learning, partial fine-tuning, and SVR features. All outputs are embedded from a completed Colab A100 run.
 
-- **Milestone 4:** [standalone Transformer notebook](notebooks/04_m4_submission.ipynb), prepared for a Colab GPU run. Full-data results are pending execution.
+- **Milestone 4:** [standalone Transformer notebook](notebooks/04_m4_submission.ipynb), fully executed on an A100, with all tables and plots embedded.
 
 Milestone 2 compares two-hidden-layer and five-hidden-layer MLPs. The selected
 settings were MSE loss, SGD with momentum, and learning rate 0.003.
@@ -110,9 +110,9 @@ Optional existing M2 checks are in `tests/`.
 
 ## Running Milestone 4
 
-Open `notebooks/04_m4_submission.ipynb` in Colab, select a GPU runtime, and
-run all cells. The notebook is self-contained and downloads the dataset when
-needed. It trains seven scratch ViTs in a one-factor-at-a-time study and
+The executed submission is `notebooks/04_m4_submission.ipynb`. To rerun it,
+open it in Colab or a RunPod Jupyter runtime, select a GPU, and run all cells.
+The notebook is self-contained and downloads the dataset when needed. It trains seven scratch ViTs in a one-factor-at-a-time study and
 retrains the M3 scratch CNN using its earlier validation-selected settings.
 Every model receives 30 epochs. The exact earlier split is checked by hash.
 
@@ -127,9 +127,24 @@ Colab stops early if a GPU is not selected. Training restarts from the beginning
 if interrupted; there is no automatic epoch resume. Once test results are saved,
 training is blocked in that output folder to protect the evaluated checkpoints.
 
-Download both the results archive and the executed notebook with its outputs
-before disconnecting Colab. No full-data M4 performance claims are made until
-that run finishes. Local synthetic checks validate the code, not model quality.
+The A100 run completed all 240 epochs with BF16 autocast, float32 weights and
+MSE, decoded-image caching, and eight data workers. Batch size remained 64.
+The selected ViT used two blocks, `d_model=128`, and four heads; its best
+validation SROCC was **0.5893** at epoch 28.
+
+| Model | Test SROCC ↑ | Test MAE ↓ | Test RMSE ↓ | Train s/epoch | Inference ms/image |
+|---|---:|---:|---:|---:|---:|
+| Selected ViT | 0.5877 | 9.313 | 12.194 | 2.809 | 0.0257 |
+| M3 ScratchCNN (retrained) | 0.7581 | 7.336 | 9.536 | 5.682 | 0.1121 |
+
+The CNN was more accurate; the ViT trained and predicted faster. Inference is
+measured with batch size 64. The notebook also includes the historical M3 CNN
+scores as a separate reference, without using them to select the ViT.
+
+Submit the executed notebook with its embedded outputs. The local
+`outputs/milestone4_submission.zip` also contains all checkpoints, histories,
+predictions, settings, and plots for sharing with a teammate. Dataset files,
+checkpoints, and runtime connection details remain Git-ignored.
 
 Reusable implementation: `src/vit_models.py` and `src/vit_training.py`.
 After editing either module, regenerate the standalone notebook with

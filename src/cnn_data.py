@@ -69,6 +69,9 @@ def milestone2_split(frame):
     }
 
 
+IMAGE_CACHE = {}
+
+
 class ImageQualityDataset(Dataset):
     def __init__(self, frame, transform, target_mean, target_std):
         self.frame = frame.reset_index(drop=True)
@@ -81,17 +84,19 @@ class ImageQualityDataset(Dataset):
 
     def __getitem__(self, index):
         row = self.frame.iloc[index]
-        with Image.open(row.path) as image:
-            image = ImageOps.exif_transpose(image).convert("RGB")
-            pixels = self.transform(image)
+        image = IMAGE_CACHE.get(str(row.path))
+        if image is None:
+            with Image.open(row.path) as source:
+                image = ImageOps.exif_transpose(source).convert("RGB")
+        pixels = self.transform(image)
         target = torch.tensor([(row.MOS - self.target_mean) / self.target_std], dtype=torch.float32)
         return pixels, target
 
 
-def training_statistics(train_frame, size=(192, 256)):
+def training_statistics(train_frame, size=(192, 256), workers=0):
     transform = transforms.Compose([transforms.Resize(size), transforms.ToTensor()])
     dataset = ImageQualityDataset(train_frame, transform, 0.0, 1.0)
-    loader = DataLoader(dataset, batch_size=64, num_workers=0)
+    loader = DataLoader(dataset, batch_size=64, num_workers=workers)
     total, squared, pixels = (
         torch.zeros(3, dtype=torch.float64),
         torch.zeros(3, dtype=torch.float64),
