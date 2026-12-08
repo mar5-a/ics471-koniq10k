@@ -141,9 +141,9 @@ The CNN was more accurate; the ViT trained and predicted faster. Inference is
 measured with batch size 64. The notebook also includes the historical M3 CNN
 scores as a separate reference, without using them to select the ViT.
 
-Submit the executed notebook with its embedded outputs. The local
-`outputs/milestone4_submission.zip` also contains all checkpoints, histories,
-predictions, settings, and plots for sharing with a teammate. Dataset files,
+Submit the executed notebook with its embedded outputs. The teammate's
+`outputs/milestone4_submission.zip` contains the checkpoints, histories,
+predictions, settings, and plots; that archive is not included in this checkout. Dataset files,
 checkpoints, and runtime connection details remain Git-ignored.
 
 Reusable implementation: `src/vit_models.py` and `src/vit_training.py`.
