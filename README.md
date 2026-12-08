@@ -16,6 +16,8 @@ ratings. The released metadata used here expresses MOS on a 0–100 scale.
   [02_m2.ipynb](notebooks/02_m2.ipynb) is the earlier notebook that imports `src/`.
 - **Milestone 3:** [self-contained CNN notebook](notebooks/03_m3_submission.ipynb) with scratch training, transfer learning, partial fine-tuning, and SVR features. All outputs are embedded from a completed Colab A100 run.
 
+- **Milestone 4:** [standalone Transformer notebook](notebooks/04_m4_submission.ipynb), prepared for a Colab GPU run. Full-data results are pending execution.
+
 Milestone 2 compares two-hidden-layer and five-hidden-layer MLPs. The selected
 settings were MSE loss, SGD with momentum, and learning rate 0.003.
 
@@ -105,6 +107,39 @@ Reusable M3 code is also in `src/cnn_data.py`, `src/cnn_models.py`, and
 `src/cnn_training.py`. The notebook includes these definitions directly.
 
 Optional existing M2 checks are in `tests/`.
+
+## Running Milestone 4
+
+Open `notebooks/04_m4_submission.ipynb` in Colab, select a GPU runtime, and
+run all cells. The notebook is self-contained and downloads the dataset when
+needed. It trains seven scratch ViTs in a one-factor-at-a-time study and
+retrains the M3 scratch CNN using its earlier validation-selected settings.
+Every model receives 30 epochs. The exact earlier split is checked by hash.
+
+The run creates configuration and result tables, four required plots, adjacent
+interpretations, checkpoints, predictions, and synchronized timing measurements
+on the same hardware. Only the validation-selected ViT and the retrained CNN
+are scored on the test set. Completed test scores are cached to avoid another
+model evaluation when rerunning the reporting cell. Use a fresh output directory
+for a new experiment; do not tune settings based on test results.
+
+Colab stops early if a GPU is not selected. Training restarts from the beginning
+if interrupted; there is no automatic epoch resume. Once test results are saved,
+training is blocked in that output folder to protect the evaluated checkpoints.
+
+Download both the results archive and the executed notebook with its outputs
+before disconnecting Colab. No full-data M4 performance claims are made until
+that run finishes. Local synthetic checks validate the code, not model quality.
+
+Reusable implementation: `src/vit_models.py` and `src/vit_training.py`.
+After editing either module, regenerate the standalone notebook with
+`python scripts/build_milestone4_notebook.py` (this clears notebook outputs).
+Run the focused checks with:
+
+```bash
+python -m unittest discover -s tests -p 'test_milestone4.py' -v
+python scripts/verify_milestone4.py
+```
 
 ## Sources
 
